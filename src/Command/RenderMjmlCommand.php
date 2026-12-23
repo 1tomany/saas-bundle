@@ -2,7 +2,6 @@
 
 namespace OneToMany\SaasBundle\Command;
 
-use RuntimeException;
 use Spatie\Mjml\Exceptions\CouldNotConvertMjml;
 use Spatie\Mjml\Mjml;
 use Spatie\Mjml\ValidationLevel;
