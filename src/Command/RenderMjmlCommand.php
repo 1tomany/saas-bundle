@@ -14,6 +14,7 @@ use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Finder\Finder;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
+use function class_exists;
 use function sprintf;
 
 #[AsCommand(
@@ -31,7 +32,7 @@ final readonly class RenderMjmlCommand
         private Filesystem $filesystem,
         private TranslatorInterface $translator,
     ) {
-        if (!\class_exists(Mjml::class)) {
+        if (!class_exists(Mjml::class)) {
             throw new \RuntimeException('Rendering the MJML files requires the MJML library from Spatie. Try running "composer require spatie/mjml-php".');
         }
     }
