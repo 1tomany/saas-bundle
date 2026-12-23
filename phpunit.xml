@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- https://docs.phpunit.de/en/13.5/xml-configuration-file.html -->
+<phpunit
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+  beStrictAboutOutputDuringTests="true"
+  bootstrap="vendor/autoload.php"
+  cacheDirectory="var/phpunit/"
+  colors="true"
+  displayDetailsOnPhpunitDeprecations="true"
+  displayDetailsOnTestsThatTriggerDeprecations="true"
+  displayDetailsOnTestsThatTriggerNotices="true"
+  displayDetailsOnTestsThatTriggerWarnings="true"
+  failOnDeprecation="true"
+  failOnNotice="true"
+  failOnPhpunitDeprecation="true"
+  failOnRisky="true"
+  failOnWarning="true"
+>
+  <php>
+    <ini name="display_errors" value="1" />
+    <ini name="error_reporting" value="-1" />
+  </php>
+  <testsuites>
+    <testsuite name="rich-bundle Test Suite">
+      <directory>tests/</directory>
+    </testsuite>
+  </testsuites>
+  <source ignoreSuppressionOfDeprecations="true">
+    <include>
+      <directory>src/</directory>
+    </include>
+    <deprecationTrigger>
+      <function>trigger_deprecation</function>
+    </deprecationTrigger>
+  </source>
+</phpunit>
