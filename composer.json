@@ -19,11 +19,13 @@
         "symfony/filesystem": "^8.2",
         "symfony/framework-bundle": "^8.2",
         "symfony/process": "^8.2",
+        "symfony/translation": "^8.2",
         "symfony/twig-bundle": "^8.2",
         "symfony/yaml": "^8.2",
         "twig/twig": "^3.0"
     },
     "require-dev": {
+        "deployer/deployer": "^8.0",
         "friendsofphp/php-cs-fixer": "^3.95",
         "phpstan/phpstan": "^2.3",
         "phpunit/phpunit": "^13.4",

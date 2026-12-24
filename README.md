@@ -56,6 +56,27 @@ onetomany_saas:
 
 The generated `templates/error.html.twig` receives a RICH `HttpError` as `error`. The response preserves the HTTP status and headers. RICH handles API errors first. Symfony handles rendering failures.
 
+The installer also writes `src/EventListener/ExceptionListener.php`, which extends `AbstractExceptionListener` from this bundle. It logs exceptions with the level from `HttpError` and renders the error template for HTML requests. The bundle doesn't register a listener itself, so change the priorities, override the methods, or delete the file to use the default Symfony behavior.
+
+## MJML emails
+
+Install the Spatie library and MJML itself to render MJML files as Twig templates.
+
+```sh
+composer require spatie/mjml-php
+npm install mjml
+php bin/console twig:render-mjml
+```
+
+The command is only available when `spatie/mjml-php` is installed. Each `*.mjml` file in the source directory is written to the target directory with the extension `.html.twig`. Set these options to change the default directories.
+
+```yaml
+onetomany_saas:
+    mjml:
+        source_directory: '%twig.default_path%/emails/mjml'
+        target_directory: '%twig.default_path%/emails'
+```
+
 ## Deployment
 
 Inspect `vendor/bin/dep config` and `vendor/bin/dep tree deploy` before deploying. The generated `deploy.php` targets `www-data` on the public hostname under `/srv/<project>/www`. It defaults to the latest version-sorted Git tag or HEAD when there are no tags.

@@ -2,6 +2,7 @@
 
 namespace OneToMany\SaasBundle\Command;
 
+use OneToMany\SaasBundle\Exception\RuntimeException;
 use Spatie\Mjml\Exceptions\CouldNotConvertMjml;
 use Spatie\Mjml\Mjml;
 use Spatie\Mjml\ValidationLevel;
@@ -14,6 +15,7 @@ use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Finder\Finder;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
+use function basename;
 use function class_exists;
 use function sprintf;
 
@@ -24,7 +26,7 @@ use function sprintf;
 final readonly class RenderMjmlCommand
 {
     /**
-     * @throws \RuntimeException when the spatie/mjml-php library is not installed
+     * @throws RuntimeException when the spatie/mjml-php library is not installed
      */
     public function __construct(
         private string $sourceDirectory,
@@ -33,10 +35,15 @@ final readonly class RenderMjmlCommand
         private TranslatorInterface $translator,
     ) {
         if (!class_exists(Mjml::class)) {
-            throw new \RuntimeException('Rendering the MJML files requires the MJML library from Spatie. Try running "composer require spatie/mjml-php".');
+            throw new RuntimeException('Rendering the MJML files requires the MJML library from Spatie. Try running "composer require spatie/mjml-php".');
         }
     }
 
+    /**
+     * @throws RuntimeException when reading an MJML file fails
+     * @throws RuntimeException when rendering an MJML file fails
+     * @throws RuntimeException when writing a Twig file fails
+     */
     public function __invoke(
         SymfonyStyle $io,
     ): int {
@@ -63,15 +70,15 @@ final readonly class RenderMjmlCommand
             try {
                 $htmlTwig = $mjml->toHtml($this->filesystem->readFile($sourceFile->getPathname()));
             } catch (FilesystemExceptionInterface $e) {
-                throw new \RuntimeException(sprintf('Reading the MJML file "%s" failed.', $sourceFile->getFilename()), previous: $e);
+                throw new RuntimeException(sprintf('Reading the MJML file "%s" failed.', $sourceFile->getFilename()), previous: $e);
             } catch (CouldNotConvertMjml $e) {
-                throw new \RuntimeException(sprintf('Rendering the MJML file "%s" failed.', $sourceFile->getFilename()), previous: $e);
+                throw new RuntimeException(sprintf('Rendering the MJML file "%s" failed.', $sourceFile->getFilename()), previous: $e);
             }
 
             try {
                 $this->filesystem->dumpFile($targetFile, $htmlTwig);
             } catch (FilesystemExceptionInterface $e) {
-                throw new \RuntimeException(sprintf('Writing the Twig file "%s" failed.', basename($targetFile)), previous: $e);
+                throw new RuntimeException(sprintf('Writing the Twig file "%s" failed.', basename($targetFile)), previous: $e);
             }
 
             $io->writeln(sprintf(' <info>*</> Rendered "%s" to "%s".', $sourceFile->getFilename(), basename($targetFile)));
