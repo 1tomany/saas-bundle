@@ -2,7 +2,6 @@
 
 namespace OneToMany\SaasBundle;
 
-use OneToMany\SaasBundle\Command\BuildCommand;
 use OneToMany\SaasBundle\Command\RenderMjmlCommand;
 use OneToMany\SaasBundle\Controller\Web\ErrorController;
 use OneToMany\SaasBundle\Maker\MakeSaasProject;
@@ -16,7 +15,6 @@ use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 use function class_exists;
 use function in_array;
 use function is_array;
-use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 class SaasBundle extends AbstractBundle
@@ -91,16 +89,6 @@ class SaasBundle extends AbstractBundle
                         ->arg('$targetDirectory', $config['mjml']['target_directory'])
                         ->arg('$filesystem', service('filesystem'))
                         ->arg('$translator', service('translator'))
-            ;
-        }
-
-        // The build command drops and recreates databases
-        if ('dev' === $builder->getParameter('kernel.environment')) {
-            $container
-                ->services()
-                    ->set(BuildCommand::class)
-                        ->tag('console.command')
-                        ->arg('$projectDirectory', param('kernel.project_dir'))
             ;
         }
 

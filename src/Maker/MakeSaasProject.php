@@ -2,7 +2,6 @@
 
 namespace OneToMany\SaasBundle\Maker;
 
-use OneToMany\SaasBundle\Command\Trait\ProcessTrait;
 use Symfony\Bundle\MakerBundle\ConsoleStyle;
 use Symfony\Bundle\MakerBundle\DependencyBuilder;
 use Symfony\Bundle\MakerBundle\Exception\RuntimeCommandException;
@@ -10,14 +9,19 @@ use Symfony\Bundle\MakerBundle\FileManager;
 use Symfony\Bundle\MakerBundle\Generator;
 use Symfony\Bundle\MakerBundle\InputConfiguration;
 use Symfony\Bundle\MakerBundle\Maker\AbstractMaker;
+use Symfony\Bundle\MakerBundle\Str;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Filesystem\Path;
+use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 
+use function array_any;
+use function array_filter;
+use function array_keys;
 use function basename;
 use function ctype_alnum;
 use function dirname;
@@ -28,6 +32,7 @@ use function in_array;
 use function is_link;
 use function is_string;
 use function json_decode;
+use function ltrim;
 use function parse_url;
 use function sprintf;
 use function str_contains;
@@ -46,8 +51,6 @@ use const PHP_URL_HOST;
 
 final class MakeSaasProject extends AbstractMaker
 {
-    use ProcessTrait;
-
     private string $projectDirectory;
 
     /**
@@ -65,11 +68,20 @@ final class MakeSaasProject extends AbstractMaker
      * @var non-empty-array<non-empty-string, non-empty-string>
      */
     private const array TEMPLATES = [
+        '.editorconfig' => '.editorconfig.tpl.php',
+        '.envrc' => '.envrc.tpl.php',
+        '.php-cs-fixer.dist.php' => '.php-cs-fixer.dist.tpl.php',
+        '.prettierrc' => '.prettierrc.tpl.php',
+        '.symfony-lsp.json' => '.symfony-lsp.json.tpl.php',
+        '.symfony.local.yaml' => '.symfony.local.yaml.tpl.php',
         'build.sh' => 'build.sh.tpl.php',
         'deploy.php' => 'deploy.tpl.php',
         'phinx.php' => 'phinx.tpl.php',
+        'phpstan.dist.neon' => 'phpstan.dist.neon.tpl.php',
+        'phpunit.dist.xml' => 'phpunit.dist.xml.tpl.php',
         'config/packages/onetomany_saas.yaml' => 'config/packages/onetomany_saas.yaml.tpl.php',
         'templates/error.html.twig' => 'twig/error.html.twig.tpl.php',
+        'tests/bootstrap.php' => 'tests/bootstrap.tpl.php',
     ];
 
     /**
@@ -77,6 +89,8 @@ final class MakeSaasProject extends AbstractMaker
      */
     private const array DEVELOPMENT_PACKAGES = [
         'deployer/deployer' => '^8.0.5',
+        'friendsofphp/php-cs-fixer' => '^3.95',
+        'phpstan/phpstan' => '^2.4',
         'symfony/ai-mate' => '^0.15',
         'symfony/ai-monolog-mate-extension' => '^0.15',
         'symfony/ai-symfony-mate-extension' => '^0.15',
@@ -117,13 +131,18 @@ final class MakeSaasProject extends AbstractMaker
             ->addArgument('project', InputArgument::OPTIONAL, 'The name used for the deploy path and local databases', strtolower(basename($this->projectDirectory)))
             ->addOption('domain', null, InputOption::VALUE_REQUIRED, 'The public domain of the application (e.g. <fg=yellow>extract.dev</>)')
             ->addOption('repository', null, InputOption::VALUE_REQUIRED, 'The SSH or HTTPS URL of the Git repository')
-            ->addOption('install-tools', null, InputOption::VALUE_NEGATABLE, 'Install Deployer and Symfony Mate', true)
+            ->addOption('force', null, InputOption::VALUE_NONE, 'Overwrite any existing files after asking for confirmation')
+            ->addOption('install-tools', null, InputOption::VALUE_NEGATABLE, 'Install Deployer, PHP CS Fixer, PHPStan, PHPUnit, and Symfony Mate', true)
             ->setHelp(<<<'HELP'
                 The <info>%command.name%</info> command generates the files to build and deploy a SaaS project:
 
                 <info>php %command.full_name% extract --domain=extract.dev</info>
 
-                Existing files are never overwritten, so the command can also be run for an existing project to generate any missing files.
+                Existing files are not overwritten, so the command can also be run for an existing project to generate any missing files.
+
+                Use the <info>--force</info> option to overwrite the existing files. You'll be asked to confirm this first:
+
+                <info>php %command.full_name% extract --force</info>
 
                 Use the <info>--no-install-tools</info> option to only generate the files:
 
@@ -151,36 +170,45 @@ final class MakeSaasProject extends AbstractMaker
     ): void {
         $project = $this->resolveProject($input);
 
+        $className = "{$generator->getRootNamespace()}\\EventListener\\ExceptionListener";
+        $classPath = $this->getPathForClass($className);
+
+        $skippedPaths = array_filter([...array_keys(self::TEMPLATES), $classPath], $this->fileExists(...));
+
+        if (true === $input->getOption('force') && [] !== $skippedPaths) {
+            if (!$this->confirmOverwrite($io, $skippedPaths)) {
+                $io->comment('No files were changed.');
+
+                return;
+            }
+
+            $skippedPaths = [];
+        }
+
         $variables = [
             'project' => $project,
         ];
 
         // Only the deploy.php file uses the domain and repository
-        if (!$this->fileExists('deploy.php')) {
+        if (!in_array('deploy.php', $skippedPaths, true)) {
             $variables['domain'] = $this->resolveDomain($input, $io);
             $variables['repository'] = $this->resolveRepository($input, $io, $project);
         }
 
-        $skippedPaths = [];
         $templateDir = dirname(__DIR__, 2).'/templates';
 
+        // The generator only overwrites existing files when it's given their contents
         foreach (self::TEMPLATES as $path => $template) {
-            if ($this->fileExists($path)) {
-                $skippedPaths[] = $path;
-
-                continue;
+            if (!in_array($path, $skippedPaths, true)) {
+                $generator->dumpFile($path, $this->fileManager->parseTemplate("{$templateDir}/{$template}", $variables));
             }
-
-            $generator->generateFile($path, "{$templateDir}/{$template}", $variables);
         }
 
-        $className = "{$generator->getRootNamespace()}\\EventListener\\ExceptionListener";
-        $classPath = $this->getPathForClass($className);
-
-        if ($this->fileExists($classPath)) {
-            $skippedPaths[] = $classPath;
-        } else {
-            $generator->generateClass($className, "{$templateDir}/event_listener/ExceptionListener.tpl.php");
+        if (!in_array($classPath, $skippedPaths, true)) {
+            $generator->dumpFile($classPath, $this->fileManager->parseTemplate("{$templateDir}/event_listener/ExceptionListener.tpl.php", [
+                'namespace' => Str::getNamespace($className),
+                'class_name' => Str::getShortClassName($className),
+            ]));
         }
 
         $generator->writeChanges();
@@ -202,12 +230,26 @@ final class MakeSaasProject extends AbstractMaker
 
         if (true === $input->getOption('install-tools')) {
             $this->installPackages($io);
+            $this->installPhpUnit($io);
             $this->installMate($io);
         }
 
         $this->writeSuccessMessage($io);
 
         $io->text('Next: review the generated files and run <fg=yellow>./build.sh</> to build your project!');
+    }
+
+    /**
+     * @param non-empty-array<string> $paths
+     */
+    private function confirmOverwrite(
+        ConsoleStyle $io,
+        array $paths,
+    ): bool {
+        $io->warning('This will overwrite the following files. Any changes you have made to them will be lost.');
+        $io->listing($paths);
+
+        return $io->confirm('Are you sure you want to overwrite these files?', false);
     }
 
     /**
@@ -225,6 +267,11 @@ final class MakeSaasProject extends AbstractMaker
             || !ctype_alnum(str_replace(['-', '_'], '', $project))
         ) {
             throw new RuntimeCommandException(sprintf('The project name "%s" is not valid: it must start with a letter or number, contain only lowercase letters, numbers, hyphens, and underscores, and be %d characters or less.', $project, self::MAXIMUM_PROJECT_LENGTH));
+        }
+
+        // The build.sh script drops the database named after the project
+        if (in_array($project, ['postgres', 'template0', 'template1'], true)) {
+            throw new RuntimeCommandException(sprintf('The project name "%s" is reserved by PostgreSQL.', $project));
         }
 
         return $project;
@@ -260,7 +307,19 @@ final class MakeSaasProject extends AbstractMaker
             throw new RuntimeCommandException('A Git repository with an SSH or HTTPS URL that does not contain any credentials is required. Try using the "--repository" option.');
         }
 
-        return $repository;
+        return $this->convertToSshUrl($repository);
+    }
+
+    private function convertToSshUrl(string $repository): string
+    {
+        $urlBits = parse_url($repository);
+
+        // An address like git@github.com:1tomany/extract.git does not have a scheme
+        if (!isset($urlBits['scheme'], $urlBits['host'], $urlBits['path']) || 'https' !== $urlBits['scheme']) {
+            return $repository;
+        }
+
+        return sprintf('git@%s:%s', $urlBits['host'], ltrim($urlBits['path'], '/'));
     }
 
     private function findDomain(): ?string
@@ -359,9 +418,15 @@ final class MakeSaasProject extends AbstractMaker
         }
 
         // The packages can be required without being installed
-        if (!$this->fileExists('vendor/bin/dep') || !$this->fileExists('vendor/bin/mate')) {
+        if (array_any(array_keys(self::DEVELOPMENT_PACKAGES), fn (string $package): bool => !$this->fileExists("vendor/{$package}"))) {
             $this->runProcess($io, ['composer', 'install', '--no-interaction']);
         }
+    }
+
+    private function installPhpUnit(ConsoleStyle $io): void
+    {
+        // An older version can only be upgraded along with its locked dependencies
+        $this->runProcess($io, ['composer', 'require', '--dev', '--no-interaction', '--with-all-dependencies', 'phpunit/phpunit']);
     }
 
     private function installMate(ConsoleStyle $io): void
@@ -381,5 +446,21 @@ final class MakeSaasProject extends AbstractMaker
     private function readComposerFile(): string
     {
         return $this->filesystem->readFile(Path::join($this->projectDirectory, 'composer.json'));
+    }
+
+    /**
+     * @param non-empty-list<string> $command
+     *
+     * @throws ProcessFailedException when the process is not successful
+     */
+    private function runProcess(
+        ConsoleStyle $io,
+        array $command,
+    ): void {
+        $process = new Process($command, $this->projectDirectory, timeout: null);
+
+        $process->mustRun(static function (string $type, string $data) use ($io): void {
+            $io->write($data);
+        });
     }
 }

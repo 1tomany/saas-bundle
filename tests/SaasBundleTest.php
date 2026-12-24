@@ -2,7 +2,6 @@
 
 namespace OneToMany\SaasBundle\Tests;
 
-use OneToMany\SaasBundle\Command\BuildCommand;
 use OneToMany\SaasBundle\Command\RenderMjmlCommand;
 use OneToMany\SaasBundle\Controller\Web\ErrorController;
 use OneToMany\SaasBundle\Maker\MakeSaasProject;
@@ -71,20 +70,6 @@ final class SaasBundleTest extends TestCase
 
         $this->assertSame('/emails/sources', $definition->getArgument('$sourceDirectory'));
         $this->assertSame('/emails', $definition->getArgument('$targetDirectory'));
-    }
-
-    public function testLoadingExtensionRegistersBuildCommandInDevEnvironment(): void
-    {
-        $container = $this->loadExtension('dev');
-
-        $this->assertTrue($container->getDefinition(BuildCommand::class)->hasTag('console.command'));
-    }
-
-    public function testLoadingExtensionDoesNotRegisterBuildCommandInOtherEnvironments(): void
-    {
-        $container = $this->loadExtension('prod');
-
-        $this->assertFalse($container->hasDefinition(BuildCommand::class));
     }
 
     public function testLoadingExtensionRegistersMakerWhenMakerBundleIsEnabled(): void

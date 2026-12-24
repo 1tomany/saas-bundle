@@ -80,20 +80,31 @@ src/
     ExceptionListener.php
 templates/
   error.html.twig
+tests/
+  bootstrap.php
+.editorconfig
+.envrc
+.php-cs-fixer.dist.php
+.prettierrc
+.symfony-lsp.json
+.symfony.local.yaml
 build.sh
 deploy.php
 phinx.php
+phpstan.dist.neon
+phpunit.dist.xml
 ```
 
-It also installs Deployer and [Symfony AI Mate](https://symfony.com/doc/current/ai/components/mate.html) with its Symfony and Monolog extensions as development dependencies.
+It also installs Deployer, [PHP CS Fixer](https://cs.symfony.com), [PHPStan](https://phpstan.org), [PHPUnit](https://phpunit.de), and [Symfony AI Mate](https://symfony.com/doc/current/ai/components/mate.html) with its Symfony and Monolog extensions as development dependencies. PHPUnit and its dependencies are upgraded to the latest version each time you run the command, even if your project already has it.
 
 The command takes the name of the project as an optional argument. It's used for the path your application is deployed to and the default name of your local database, and defaults to the name of the project's directory. The command has the following options:
 
 - `--domain` The public domain of your application. Defaults to the `APP_DOMAIN` environment variable, and then the host in the `DEFAULT_URI` environment variable. You'll be asked for it if neither is set.
-- `--repository` The SSH or HTTPS URL of your Git repository. Defaults to the URL of the `origin` remote. You'll be asked for it if there isn't one.
-- `--no-install-tools` Skips installing Deployer and Symfony AI Mate.
+- `--repository` The SSH or HTTPS URL of your Git repository. Defaults to the URL of the `origin` remote. You'll be asked for it if there isn't one. An HTTPS URL is converted to its SSH equivalent, like `git@github.com:1tomany/shop.git`.
+- `--force` Overwrites any existing files after asking you to confirm it. Nothing is changed if you answer no or use the `--no-interaction` option.
+- `--no-install-tools` Skips installing Deployer, PHP CS Fixer, PHPStan, PHPUnit, and Symfony AI Mate.
 
-Existing files are never overwritten, so you can run the command multiple times to generate any missing files.
+Existing files are not overwritten unless you use the `--force` option, so you can run the command multiple times to generate any missing files.
 
 #### Handling exceptions
 
@@ -114,49 +125,11 @@ vendor/bin/dep deploy
 
 By default, this connects to your domain as the `www-data` user and deploys the latest Git tag to `/srv/<project>/www`. The `HEAD` of the repository is deployed if it doesn't have any tags. Phinx migrations are run right before the new release goes live.
 
-You'll need to create the production database yourself. Add the `DATABASE_URL` environment variable to your [Symfony secrets](https://symfony.com/doc/current/configuration/secrets.html) or the `/srv/<project>/www/shared/.env.local` file on the server. If you use Symfony secrets, you'll also need to copy the production decryption key to `/srv/<project>/www/shared/config/secrets/prod/`.
+You'll need to create the production database yourself. The generated `phinx.php` file only has the connections for your local databases, so it's shared between releases instead of being deployed with each one. Before you deploy for the first time, copy it to `/srv/<project>/www/shared/phinx.php` on the server and add an environment named `prod` with the connection to your production database.
 
-### `saas:build`
+Your application needs the connection as well. Add the `DATABASE_URL` environment variable to your [Symfony secrets](https://symfony.com/doc/current/configuration/secrets.html) or the `/srv/<project>/www/shared/.env.local` file on the server. If you use Symfony secrets, you'll also need to copy the production decryption key to `/srv/<project>/www/shared/config/secrets/prod/`.
 
-> [!WARNING]
-> This command drops and recreates your local databases. You'll be asked to confirm this unless you use the `--force` option.
-
-Use this command to build your project from scratch. The easiest way to run it is with the generated `build.sh` script, which installs your Composer and npm packages first:
-
-```sh
-./build.sh
-```
-
-The command does the following:
-
-1. Creates the PostgreSQL user if it doesn't exist
-2. Drops and recreates the development and test databases
-3. Runs the Phinx migrations on both databases
-4. Runs the `tailwind:build`, `assets:install`, `messenger:setup-transports`, and `doctrine:fixtures:load` commands if they're available
-5. Clears the `dev` and `test` caches
-
-The connection is defined by the `DATABASE_URL` environment variable:
-
-```env
-DATABASE_URL="postgresql://shop@127.0.0.1:5432/shop?serverVersion=18&charset=utf8"
-```
-
-If it isn't set, a database and user named after your project on `127.0.0.1:5432` are used. The test database has the same name with a `_test` suffix.
-
-The databases are created by the PostgreSQL user with the same name as your system user. Set the `DBSUDO` environment variable to use a different one:
-
-```sh
-DBSUDO=postgres ./build.sh
-```
-
-The command is only available in the `dev` environment, and refuses to run if the database isn't on your local machine.
-
-You don't need to rebuild your project each time you add a migration. Use Phinx to run it instead:
-
-```sh
-vendor/bin/phinx migrate -e dev
-vendor/bin/phinx migrate -e test
-```
+If your project has a systemd unit to run Symfony Messenger, add it to your repository as `config/server/systemd/symfony-messenger.service`. It's installed and restarted each time you deploy. Change the `systemd_messenger_unit_path` setting in the `deploy.php` file to use a different location.
 
 ### `twig:render-mjml`
 
@@ -174,6 +147,48 @@ php bin/console twig:render-mjml
 ```
 
 Each file is rendered to a template with the same name. For example, `templates/emails/mjml/welcome.mjml` is rendered to `templates/emails/welcome.html.twig`.
+
+## Building your project
+
+> [!WARNING]
+> The `build.sh` script drops and recreates your local databases, and does not ask you to confirm it.
+
+Use the generated `build.sh` script to build your project from scratch:
+
+```sh
+./build.sh
+```
+
+The script does the following:
+
+1. Stops the Symfony web server
+2. Installs your Composer packages, and your npm packages if there is a `package.json` file in the root directory
+3. Drops and recreates the PostgreSQL user and the development and test databases
+4. Deletes the Redis streams if you're using `symfony/redis-messenger`
+5. Clears and warms up the `dev` and `test` caches
+6. Builds and installs your assets
+7. Runs the Phinx migrations on both databases
+8. Sets up the Messenger transports and loads your Doctrine fixtures if those commands are available
+
+The script stops and displays the output of the first command that fails.
+
+Use a database dump to import it into the development database instead of loading your fixtures:
+
+```sh
+./build.sh dump.sql
+```
+
+The databases and user are named after your project, and there isn't a password. These values are also in the `phinx.php` file, so be sure to change both. The following environment variables are available:
+
+- `DBHOST` The host of the PostgreSQL server. Defaults to `127.0.0.1`.
+- `DBSUDO` The PostgreSQL superuser that creates the databases. Defaults to the name of your system user.
+
+You don't need to rebuild your project each time you add a migration. Use Phinx to run it instead:
+
+```sh
+vendor/bin/phinx migrate -e dev
+vendor/bin/phinx migrate -e test
+```
 
 ## Entity traits
 

@@ -15,7 +15,6 @@
         "symfony/config": "^8.2",
         "symfony/console": "^8.2",
         "symfony/dependency-injection": "^8.2",
-        "symfony/dotenv": "^8.2",
         "symfony/filesystem": "^8.2",
         "symfony/framework-bundle": "^8.2",
         "symfony/process": "^8.2",

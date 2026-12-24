@@ -1,12 +1,5 @@
 <?= "<?php\n"; ?>
 
-use OneToMany\SaasBundle\Helper\PhinxHelper;
-use Symfony\Component\Dotenv\Dotenv;
-
-require_once __DIR__.'/vendor/autoload.php';
-
-new Dotenv()->bootEnv(__DIR__.'/.env');
-
 return [
     'paths' => [
         'migrations' => '%%PHINX_CONFIG_DIR%%/migrations',
@@ -14,10 +7,26 @@ return [
     'templates' => [
         'style' => 'up_down',
     ],
-    'environments' => PhinxHelper::createEnvironments(...[
-        'project' => '<?= $project; ?>',
-        'environment' => $_SERVER['APP_ENV'],
-        'databaseUrl' => $_SERVER['DATABASE_URL'] ?? null,
-    ]),
+    'environments' => [
+        'default_environment' => 'test',
+        'dev' => [
+            'adapter' => 'pgsql',
+            'host' => getenv('PHINX_DB_HOST') ?: '127.0.0.1',
+            'name' => '<?= $project; ?>',
+            'user' => '<?= $project; ?>',
+            'pass' => '',
+            'port' => '5432',
+            'charset' => 'utf8',
+        ],
+        'test' => [
+            'adapter' => 'pgsql',
+            'host' => getenv('PHINX_DB_HOST') ?: '127.0.0.1',
+            'name' => '<?= $project; ?>_test',
+            'user' => '<?= $project; ?>',
+            'pass' => '',
+            'port' => '5432',
+            'charset' => 'utf8',
+        ],
+    ],
     'version_order' => 'creation',
 ];
