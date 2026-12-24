@@ -11,6 +11,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
 use function sprintf;
+use function str_repeat;
 use function sys_get_temp_dir;
 use function var_export;
 
@@ -53,7 +54,7 @@ final class PhinxHelperTest extends TestCase
         $this->assertSame([
             'default_environment' => 'test',
             'dev' => $connection->toPhinxEnvironment(),
-            'test' => $connection->toTestConnection()->toPhinxEnvironment(),
+            'test' => $connection->toPhinxTestEnvironment(),
         ], $environments);
     }
 
@@ -95,7 +96,15 @@ final class PhinxHelperTest extends TestCase
         $connection = new DatabaseConnection('localhost', 5432, 'shop', 'shop');
 
         // Phinx files that weren't created by this bundle use strings for the port
-        $this->dumpEnvironments(['port' => '5432'] + $connection->toPhinxEnvironment(), $connection->toTestConnection()->toPhinxEnvironment());
+        $this->dumpEnvironments(['port' => '5432'] + $connection->toPhinxEnvironment(), $connection->toPhinxTestEnvironment());
+
+        $this->assertEquals($connection, PhinxHelper::readLocalConnection($this->path));
+    }
+
+    public function testReadingLocalConnectionWithLongestName(): void
+    {
+        $connection = new DatabaseConnection('localhost', 5432, str_repeat('a', 58), 'shop');
+        $this->dumpConnections($connection);
 
         $this->assertEquals($connection, PhinxHelper::readLocalConnection($this->path));
     }
@@ -145,9 +154,7 @@ final class PhinxHelperTest extends TestCase
         DatabaseConnection $connection,
         ?DatabaseConnection $testConnection = null,
     ): void {
-        $testConnection ??= $connection->toTestConnection();
-
-        $this->dumpEnvironments($connection->toPhinxEnvironment(), $testConnection->toPhinxEnvironment());
+        $this->dumpEnvironments($connection->toPhinxEnvironment(), $testConnection?->toPhinxEnvironment() ?? $connection->toPhinxTestEnvironment());
     }
 
     /**

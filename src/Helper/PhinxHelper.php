@@ -53,7 +53,7 @@ final readonly class PhinxHelper
         return [
             'default_environment' => 'test',
             'dev' => $connection->toPhinxEnvironment(),
-            'test' => $connection->toTestConnection()->toPhinxEnvironment(),
+            'test' => $connection->toPhinxTestEnvironment(),
         ];
     }
 
@@ -78,8 +78,8 @@ final readonly class PhinxHelper
 
         $testConnection = self::parseEnvironment('test', $config->getEnvironment('test') ?? []);
 
-        if ($testConnection->toPhinxEnvironment() !== $connection->toTestConnection()->toPhinxEnvironment()) {
-            throw new RuntimeException(sprintf('The test database must use the same connection as the dev database and be named "%s_test".', $connection->name));
+        if ($testConnection->toPhinxEnvironment() !== $connection->toPhinxTestEnvironment()) {
+            throw new RuntimeException(sprintf('The test database must use the same connection as the dev database and be named "%s".', $connection->nameTest));
         }
 
         return $connection;

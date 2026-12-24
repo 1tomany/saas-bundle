@@ -68,20 +68,38 @@ final class DatabaseConnectionTest extends TestCase
         ];
     }
 
-    public function testToTestConnectionOnlyChangesName(): void
+    public function testNameTestDefaultsToNameWithSuffix(): void
+    {
+        $this->assertSame('shop_test', new DatabaseConnection('localhost', 5432, 'shop', 'shop')->nameTest);
+    }
+
+    public function testNameTestCanBeChanged(): void
+    {
+        $this->assertSame('store', new DatabaseConnection('localhost', 5432, 'shop', 'shop', nameTest: 'store')->nameTest);
+    }
+
+    public function testConstructorRequiresValidNameTest(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageIs('The database name "shop;host=example.org" is not valid.');
+
+        new DatabaseConnection('localhost', 5432, 'shop', 'shop', nameTest: 'shop;host=example.org');
+    }
+
+    public function testToPhinxTestEnvironmentOnlyChangesName(): void
     {
         $connection = new DatabaseConnection('localhost', 5555, 'shop', 'admin', 'password');
 
-        $this->assertEquals(new DatabaseConnection('localhost', 5555, 'shop_test', 'admin', 'password'), $connection->toTestConnection());
+        $this->assertSame(new DatabaseConnection('localhost', 5555, 'shop_test', 'admin', 'password')->toPhinxEnvironment(), $connection->toPhinxTestEnvironment());
     }
 
-    public function testToTestConnectionRequiresNameToFitSuffix(): void
+    public function testToPhinxTestEnvironmentRequiresNameTestToFitMaximumLength(): void
     {
         $connection = new DatabaseConnection('localhost', 5432, str_repeat('a', 59), 'shop');
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessageIsOrContains('cannot be longer than 63 characters');
 
-        $connection->toTestConnection();
+        $connection->toPhinxTestEnvironment();
     }
 }

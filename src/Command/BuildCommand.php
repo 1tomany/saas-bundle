@@ -39,9 +39,8 @@ final readonly class BuildCommand
         $io->title('Build Application');
 
         $connection = PhinxHelper::readLocalConnection($this->projectDirectory.'/phinx.php');
-        $testConnection = $connection->toTestConnection();
 
-        $io->warning(sprintf('This will drop and recreate the databases "%s" and "%s" on "%s:%d".', $connection->name, $testConnection->name, $connection->host, $connection->port));
+        $io->warning(sprintf('This will drop and recreate the databases "%s" and "%s" on "%s:%d".', $connection->name, $connection->nameTest, $connection->host, $connection->port));
 
         if (!$force && !$io->confirm('Do you want to continue?', false)) {
             return Command::FAILURE;
@@ -50,8 +49,7 @@ final readonly class BuildCommand
         $pdo = $this->connect($connection);
 
         $this->createUser($pdo, $connection);
-        $this->createDatabase($pdo, $connection);
-        $this->createDatabase($pdo, $testConnection);
+        $this->createDatabases($pdo, $connection);
 
         foreach (['dev', 'test'] as $environment) {
             $this->migrateDatabase($io, $environment);
@@ -104,14 +102,18 @@ final readonly class BuildCommand
         $pdo->exec($query);
     }
 
-    private function createDatabase(
+    private function createDatabases(
         \PDO\Pgsql $pdo,
         DatabaseConnection $connection,
     ): void {
-        $name = $pdo->escapeIdentifier($connection->name);
+        $user = $pdo->escapeIdentifier($connection->user);
 
-        $pdo->exec(sprintf('DROP DATABASE IF EXISTS %s', $name));
-        $pdo->exec(sprintf("CREATE DATABASE %s OWNER %s ENCODING 'UTF8'", $name, $pdo->escapeIdentifier($connection->user)));
+        foreach ([$connection->name, $connection->nameTest] as $name) {
+            $name = $pdo->escapeIdentifier($name);
+
+            $pdo->exec(sprintf('DROP DATABASE IF EXISTS %s', $name));
+            $pdo->exec(sprintf("CREATE DATABASE %s OWNER %s ENCODING 'UTF8'", $name, $user));
+        }
     }
 
     private function migrateDatabase(

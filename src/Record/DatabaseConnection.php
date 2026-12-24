@@ -19,6 +19,8 @@ final readonly class DatabaseConnection
      */
     public const int MAXIMUM_NAME_LENGTH = 63;
 
+    public string $nameTest;
+
     /**
      * @throws InvalidArgumentException when the host is not valid
      * @throws InvalidArgumentException when the port is not valid
@@ -32,7 +34,10 @@ final readonly class DatabaseConnection
         public string $name,
         public string $user,
         #[\SensitiveParameter] public string $pass = '',
+        ?string $nameTest = null,
     ) {
+        $this->nameTest = $nameTest ?? "{$name}_test";
+
         if (!ctype_alnum(str_replace(['-', '.', ':', '_'], '', $host))) {
             throw new InvalidArgumentException(sprintf('The database host "%s" is not valid.', $host));
         }
@@ -41,8 +46,10 @@ final readonly class DatabaseConnection
             throw new InvalidArgumentException(sprintf('The database port "%d" is not valid.', $port));
         }
 
-        if (!ctype_alnum(str_replace(['-', '.', '_'], '', $name))) {
-            throw new InvalidArgumentException(sprintf('The database name "%s" is not valid.', $name));
+        foreach ([$name, $this->nameTest] as $databaseName) {
+            if (!ctype_alnum(str_replace(['-', '.', '_'], '', $databaseName))) {
+                throw new InvalidArgumentException(sprintf('The database name "%s" is not valid.', $databaseName));
+            }
         }
 
         if (strlen($name) > self::MAXIMUM_NAME_LENGTH) {
@@ -62,14 +69,6 @@ final readonly class DatabaseConnection
     public function isReserved(): bool
     {
         return in_array($this->name, ['postgres', 'template0', 'template1'], true);
-    }
-
-    /**
-     * @throws InvalidArgumentException when the name of the test database is too long
-     */
-    public function toTestConnection(): self
-    {
-        return new self($this->host, $this->port, $this->name.'_test', $this->user, $this->pass);
     }
 
     /**
@@ -93,6 +92,31 @@ final readonly class DatabaseConnection
             'pass' => $this->pass,
             'port' => $this->port,
             'charset' => 'utf8',
+        ];
+    }
+
+    /**
+     * @return array{
+     *   adapter: 'pgsql',
+     *   host: string,
+     *   name: string,
+     *   user: string,
+     *   pass: string,
+     *   port: int,
+     *   charset: 'utf8',
+     * }
+     *
+     * @throws InvalidArgumentException when the name of the test database is too long
+     */
+    public function toPhinxTestEnvironment(): array
+    {
+        if (strlen($this->nameTest) > self::MAXIMUM_NAME_LENGTH) {
+            throw new InvalidArgumentException(sprintf('The database name "%s" cannot be longer than %d characters.', $this->nameTest, self::MAXIMUM_NAME_LENGTH));
+        }
+
+        return [
+            ...$this->toPhinxEnvironment(),
+            'name' => $this->nameTest,
         ];
     }
 }
