@@ -19,12 +19,12 @@ php bin/console make:saas-project shop --domain=shop.example.org
 
 Flex registers the bundle. The `make:saas-project` command is available when the [Symfony Maker Bundle](https://symfony.com/bundles/SymfonyMakerBundle/current/index.html) is enabled. It writes missing files and keeps existing ones. It never runs the build or a deployment. Review and commit the generated files and Composer changes.
 
-| Input | Default |
-| --- | --- |
-| `project` | Lowercase project directory name, used for the deploy path and local database defaults |
-| `--domain` | `APP_DOMAIN`, then the hostname from a public `DEFAULT_URI`, then an interactive prompt |
-| `--repository` | Git origin, falling back to `git@github.com:1tomany/<project>.git` |
-| `--no-install-tools` | Omit the development tool setup when set |
+| Input                | Default                                                                                 |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| `project`            | Lowercase project directory name, used for the deploy path and local database defaults  |
+| `--domain`           | `APP_DOMAIN`, then the hostname from a public `DEFAULT_URI`, then an interactive prompt |
+| `--repository`       | Git origin, falling back to `git@github.com:1tomany/<project>.git`                      |
+| `--no-install-tools` | Omit the development tool setup when set                                                |
 
 Use a credential-free HTTPS or SSH Git URL. For unattended installation, provide any missing values and add `--no-interaction`.
 
@@ -40,7 +40,7 @@ Keep passwords in untracked local configuration and URL-encode credentials. The 
 
 **Running `./build.sh` drops and recreates both local databases after confirmation.** It installs Composer dependencies and npm packages when a `package.json` exists. The PostgreSQL administrator defaults to the current user. Set `DBSUDO` to override it and use standard PostgreSQL authentication. The build creates a login role if missing and leaves existing roles unchanged.
 
-Both databases receive Phinx migrations. The build clears and warms Symfony caches and runs available Tailwind, assets, Messenger and fixture commands. Use `--force` only for disposable local databases. To migrate without rebuilding, run `vendor/bin/phinx migrate -e dev` or `vendor/bin/phinx migrate -e test`.
+Both databases receive Phinx migrations. The build runs available Tailwind, assets, Messenger and fixture commands, then clears and warms Symfony caches. Use `--force` only for disposable local databases. To migrate without rebuilding, run `vendor/bin/phinx migrate -e dev` or `vendor/bin/phinx migrate -e test`.
 
 ## HTML errors
 

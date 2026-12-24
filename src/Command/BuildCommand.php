@@ -3,12 +3,14 @@
 namespace OneToMany\SaasBundle\Command;
 
 use OneToMany\SaasBundle\Command\Trait\ProcessTrait;
+use OneToMany\SaasBundle\Exception\RuntimeException;
 use OneToMany\SaasBundle\Helper\PhinxHelper;
 use OneToMany\SaasBundle\Record\DatabaseConnection;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 use function is_string;
@@ -53,17 +55,21 @@ final readonly class BuildCommand
 
         foreach (['dev', 'test'] as $environment) {
             $this->migrateDatabase($io, $environment);
-            $this->runConsole($io, ['cache:clear'], ['APP_ENV' => $environment]);
         }
 
         foreach (['tailwind:build', 'assets:install', 'messenger:setup-transports'] as $command) {
             if ($application->has($command)) {
-                $this->runConsole($io, [$command]);
+                $this->runCommand($io, $application, $command);
             }
         }
 
         if ($application->has('doctrine:fixtures:load')) {
-            $this->runConsole($io, ['doctrine:fixtures:load', '--append']);
+            $this->runCommand($io, $application, 'doctrine:fixtures:load', ['--append' => true]);
+        }
+
+        // Commands can fail when they are run after the cache is cleared
+        foreach (['dev', 'test'] as $environment) {
+            $this->clearCache($io, $environment);
         }
 
         $io->success('The application was built.');
@@ -115,15 +121,29 @@ final readonly class BuildCommand
         $this->runProcess($io, [PHP_BINARY, 'vendor/bin/phinx', 'migrate', '--no-interaction', '--environment='.$environment]);
     }
 
-    /**
-     * @param non-empty-list<string> $command
-     * @param array<string, string> $env
-     */
-    private function runConsole(
+    private function clearCache(
         SymfonyStyle $io,
-        array $command,
-        array $env = [],
+        string $environment,
     ): void {
-        $this->runProcess($io, [PHP_BINARY, 'bin/console', ...$command, '--no-interaction'], $env);
+        $this->runProcess($io, [PHP_BINARY, 'bin/console', 'cache:clear', '--no-interaction'], ['APP_ENV' => $environment]);
+    }
+
+    /**
+     * @param array<string, bool|string> $parameters
+     *
+     * @throws RuntimeException when the command is not successful
+     */
+    private function runCommand(
+        SymfonyStyle $io,
+        Application $application,
+        string $command,
+        array $parameters = [],
+    ): void {
+        $input = new ArrayInput(['command' => $command] + $parameters);
+        $input->setInteractive(false);
+
+        if (Command::SUCCESS !== $application->doRun($input, $io)) {
+            throw new RuntimeException(sprintf('The command "%s" failed.', $command));
+        }
     }
 }
