@@ -3,16 +3,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{{ error.description }}</title>
+    <title>{{ error.getTitle }}</title>
   </head>
   <body>
     <main>
-      <h1>{{ error.description }}</h1>
+      <h1>{{ error.getStatus }} {{ error.getTitle }}</h1>
       <p>
-        {{ error.status == 404 ? 'We could not find the page you requested.' :
-        'We could not complete your request.' }}
+        {{ error.getMessage }}
       </p>
-      <a href="/">Return home</a>
     </main>
   </body>
 </html>

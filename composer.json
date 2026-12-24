@@ -22,7 +22,10 @@
         "symfony/translation": "^8.2",
         "symfony/twig-bundle": "^8.2",
         "symfony/yaml": "^8.2",
-        "twig/twig": "^3.0"
+        "twig/extra-bundle": "^3.32",
+        "twig/html-extra": "^3.32",
+        "twig/intl-extra": "^3.32",
+        "twig/twig": "^3.32"
     },
     "require-dev": {
         "deployer/deployer": "^8.0",
