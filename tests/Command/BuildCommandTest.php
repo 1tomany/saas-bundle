@@ -3,7 +3,6 @@
 namespace OneToMany\SaasBundle\Tests\Command;
 
 use OneToMany\SaasBundle\Command\BuildCommand;
-use OneToMany\SaasBundle\Exception\InvalidArgumentException;
 use OneToMany\SaasBundle\Exception\RuntimeException;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -53,14 +52,6 @@ final class BuildCommandTest extends TestCase
         $this->filesystem->remove($this->projectDirectory);
 
         parent::tearDown();
-    }
-
-    public function testBuildingRequiresDatabaseDumpToExist(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessageIs('The database dump "missing.sql" is not a readable file.');
-
-        $this->commandTester->execute(['dump' => 'missing.sql', '--force' => true]);
     }
 
     public function testBuildingRequiresLocalDatabaseWhenForced(): void

@@ -8,6 +8,7 @@ $finder = new Finder();
 
 $finder = Finder::create()
     ->in([__DIR__])
+    ->exclude('templates')
     ->append([__FILE__])
     ->ignoreVCSIgnored(true)
 ;

@@ -3,16 +3,19 @@
 namespace OneToMany\SaasBundle;
 
 use OneToMany\SaasBundle\Command\BuildCommand;
-use OneToMany\SaasBundle\Command\InstallCommand;
 use OneToMany\SaasBundle\Command\RenderMjmlCommand;
 use OneToMany\SaasBundle\Controller\Web\ErrorController;
+use OneToMany\SaasBundle\Maker\MakeSaasProject;
 use Spatie\Mjml\Mjml;
+use Symfony\Bundle\MakerBundle\MakerBundle;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 
 use function class_exists;
+use function in_array;
+use function is_array;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
@@ -91,16 +94,25 @@ class SaasBundle extends AbstractBundle
             ;
         }
 
-        // These commands create project files and drop databases
+        // The build command drops and recreates databases
         if ('dev' === $builder->getParameter('kernel.environment')) {
             $container
                 ->services()
                     ->set(BuildCommand::class)
                         ->tag('console.command')
                         ->arg('$projectDirectory', param('kernel.project_dir'))
-                    ->set(InstallCommand::class)
-                        ->tag('console.command')
-                        ->arg('$projectDirectory', param('kernel.project_dir'))
+            ;
+        }
+
+        // Makers are registered when the MakerBundle is enabled
+        $bundles = $builder->getParameter('kernel.bundles');
+
+        if (is_array($bundles) && in_array(MakerBundle::class, $bundles, true)) {
+            $container
+                ->services()
+                    ->set(MakeSaasProject::class)
+                        ->tag('maker.command')
+                        ->arg('$fileManager', service('maker.file_manager'))
                         ->arg('$filesystem', service('filesystem'))
             ;
         }

@@ -1,16 +1,24 @@
 <?php
 
-namespace OneToMany\SaasBundle\Tests\Command;
+namespace OneToMany\SaasBundle\Tests\Maker;
 
-use OneToMany\SaasBundle\Command\InstallCommand;
-use OneToMany\SaasBundle\Exception\InvalidArgumentException;
+use Composer\Autoload\ClassLoader;
+use OneToMany\SaasBundle\Maker\MakeSaasProject;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Bundle\MakerBundle\Command\MakerCommand;
+use Symfony\Bundle\MakerBundle\Exception\RuntimeCommandException;
+use Symfony\Bundle\MakerBundle\FileManager;
+use Symfony\Bundle\MakerBundle\Generator;
+use Symfony\Bundle\MakerBundle\Util\AutoloaderUtil;
+use Symfony\Bundle\MakerBundle\Util\ComposerAutoloaderFinder;
+use Symfony\Bundle\MakerBundle\Util\MakerFileLinkFormatter;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 
+use function basename;
 use function bin2hex;
 use function is_executable;
 use function random_bytes;
@@ -19,10 +27,11 @@ use function str_repeat;
 use function sys_get_temp_dir;
 
 #[Group('UnitTests')]
-#[Group('CommandTests')]
-final class InstallCommandTest extends TestCase
+#[Group('MakerTests')]
+final class MakeSaasProjectTest extends TestCase
 {
     private string $projectDirectory;
+    private ClassLoader $classLoader;
     private Filesystem $filesystem;
     private CommandTester $commandTester;
 
@@ -39,7 +48,17 @@ final class InstallCommandTest extends TestCase
         $this->filesystem = new Filesystem();
         $this->filesystem->mkdir($this->projectDirectory);
 
-        $this->commandTester = new CommandTester(new InstallCommand($this->projectDirectory, $this->filesystem));
+        // The maker uses the Composer autoloader to locate classes in the project
+        $this->classLoader = new ClassLoader();
+        $this->classLoader->addPsr4('App\\', $this->projectDirectory.'/src');
+        $this->classLoader->register(true);
+
+        $fileManager = new FileManager($this->filesystem, new AutoloaderUtil(new ComposerAutoloaderFinder('App')), new MakerFileLinkFormatter(), $this->projectDirectory);
+
+        $command = new MakerCommand(new MakeSaasProject($fileManager, $this->filesystem), $fileManager, new Generator($fileManager, 'App'));
+        $command->setName(MakeSaasProject::getCommandName());
+
+        $this->commandTester = new CommandTester($command);
     }
 
     /**
@@ -48,25 +67,27 @@ final class InstallCommandTest extends TestCase
     #[\Override]
     protected function tearDown(): void
     {
+        $this->classLoader->unregister();
         $this->filesystem->remove($this->projectDirectory);
 
         parent::tearDown();
     }
 
-    public function testInstallingCreatesProjectFiles(): void
+    public function testGeneratingCreatesProjectFiles(): void
     {
-        $this->assertSame(Command::SUCCESS, $this->install());
+        $this->assertSame(Command::SUCCESS, $this->generate());
 
         $this->assertTrue(is_executable($this->projectDirectory.'/build.sh'));
+        $this->assertStringStartsWith("#!/usr/bin/env bash\n", $this->readFile('build.sh'));
         $this->assertFileExists($this->projectDirectory.'/migrations/.gitignore');
-        $this->assertFileExists($this->projectDirectory.'/src/EventListener/ExceptionListener.php');
+        $this->assertStringStartsWith("<?php\n\nnamespace App\\EventListener;\n", $this->readFile('src/EventListener/ExceptionListener.php'));
         $this->assertFileExists($this->projectDirectory.'/templates/error.html.twig');
         $this->assertStringContainsString("error_template: 'error.html.twig'", $this->readFile('config/packages/onetomany_saas.yaml'));
     }
 
-    public function testInstallingReplacesVariables(): void
+    public function testGeneratingReplacesVariables(): void
     {
-        $this->install();
+        $this->generate();
 
         $deployFile = $this->readFile('deploy.php');
 
@@ -77,27 +98,45 @@ final class InstallCommandTest extends TestCase
         $this->assertStringContainsString("'project' => 'shop',", $this->readFile('phinx.php'));
     }
 
-    public function testInstallingDoesNotOverwriteExistingFiles(): void
+    public function testGeneratingUsesDirectoryNameWhenProjectIsNotProvided(): void
     {
-        $this->install();
+        $this->commandTester->execute(['--domain' => 'shop.example.org', '--repository' => 'git@github.com:example/shop.git', '--no-install-tools' => true], ['interactive' => false]);
+
+        $this->assertStringContainsString(sprintf("'project' => '%s',", basename($this->projectDirectory)), $this->readFile('phinx.php'));
+    }
+
+    public function testGeneratingAsksForMissingValues(): void
+    {
+        $this->commandTester->setInputs(['shop.example.org', 'git@github.com:example/shop.git']);
+        $this->commandTester->execute(['project' => 'shop', '--no-install-tools' => true]);
+
+        $deployFile = $this->readFile('deploy.php');
+
+        $this->assertStringContainsString("set('repository', 'git@github.com:example/shop.git');", $deployFile);
+        $this->assertStringContainsString("->set('hostname', 'shop.example.org')", $deployFile);
+    }
+
+    public function testGeneratingDoesNotOverwriteExistingFiles(): void
+    {
+        $this->generate();
 
         $deployFile = $this->readFile('deploy.php');
         $this->filesystem->dumpFile($this->projectDirectory.'/build.sh', 'custom');
         $this->filesystem->dumpFile($this->projectDirectory.'/src/EventListener/ExceptionListener.php', 'custom');
 
-        $this->assertSame(Command::SUCCESS, $this->install(['--domain' => 'store.example.org']));
+        $this->assertSame(Command::SUCCESS, $this->generate(['--domain' => 'store.example.org']));
         $this->assertSame('custom', $this->readFile('build.sh'));
         $this->assertSame('custom', $this->readFile('src/EventListener/ExceptionListener.php'));
         $this->assertSame($deployFile, $this->readFile('deploy.php'));
     }
 
     #[DataProvider('providerInvalidProject')]
-    public function testInstallingRequiresValidProject(string $project): void
+    public function testGeneratingRequiresValidProject(string $project): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(RuntimeCommandException::class);
         $this->expectExceptionMessageIsOrContains(sprintf('The project name "%s" is not valid', $project));
 
-        $this->install(['--project' => $project]);
+        $this->generate(['project' => $project]);
     }
 
     /**
@@ -116,12 +155,12 @@ final class InstallCommandTest extends TestCase
     }
 
     #[DataProvider('providerInvalidDomain')]
-    public function testInstallingRequiresValidDomain(string $domain): void
+    public function testGeneratingRequiresValidDomain(string $domain): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(RuntimeCommandException::class);
         $this->expectExceptionMessageIsOrContains('A valid public domain is required.');
 
-        $this->install(['--domain' => $domain]);
+        $this->generate(['--domain' => $domain]);
     }
 
     /**
@@ -139,9 +178,9 @@ final class InstallCommandTest extends TestCase
     }
 
     #[DataProvider('providerValidRepository')]
-    public function testInstallingWithValidRepository(string $repository): void
+    public function testGeneratingWithValidRepository(string $repository): void
     {
-        $this->assertSame(Command::SUCCESS, $this->install(['--repository' => $repository]));
+        $this->assertSame(Command::SUCCESS, $this->generate(['--repository' => $repository]));
         $this->assertStringContainsString(sprintf("set('repository', '%s');", $repository), $this->readFile('deploy.php'));
     }
 
@@ -159,13 +198,13 @@ final class InstallCommandTest extends TestCase
     }
 
     #[DataProvider('providerInvalidRepository')]
-    public function testInstallingRequiresValidRepository(string $repository): void
+    public function testGeneratingRequiresValidRepository(string $repository): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(RuntimeCommandException::class);
         $this->expectExceptionMessageIsOrContains('that does not contain any credentials is required');
 
         try {
-            $this->install(['--repository' => $repository]);
+            $this->generate(['--repository' => $repository]);
         } finally {
             $this->assertFileDoesNotExist($this->projectDirectory.'/deploy.php');
         }
@@ -194,16 +233,16 @@ final class InstallCommandTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $options
+     * @param array<string, string> $input
      */
-    private function install(array $options = []): int
+    private function generate(array $input = []): int
     {
         return $this->commandTester->execute([...[
             '--domain' => 'shop.example.org',
             '--repository' => 'git@github.com:example/shop.git',
-            '--project' => 'shop',
-            '--skip-tools' => true,
-        ], ...$options], ['interactive' => false]);
+            'project' => 'shop',
+            '--no-install-tools' => true,
+        ], ...$input], ['interactive' => false]);
     }
 
     private function readFile(string $file): string

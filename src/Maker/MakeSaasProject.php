@@ -1,0 +1,385 @@
+<?php
+
+namespace OneToMany\SaasBundle\Maker;
+
+use OneToMany\SaasBundle\Command\Trait\ProcessTrait;
+use Symfony\Bundle\MakerBundle\ConsoleStyle;
+use Symfony\Bundle\MakerBundle\DependencyBuilder;
+use Symfony\Bundle\MakerBundle\Exception\RuntimeCommandException;
+use Symfony\Bundle\MakerBundle\FileManager;
+use Symfony\Bundle\MakerBundle\Generator;
+use Symfony\Bundle\MakerBundle\InputConfiguration;
+use Symfony\Bundle\MakerBundle\Maker\AbstractMaker;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputArgument;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Filesystem\Path;
+use Symfony\Component\Process\Process;
+
+use function basename;
+use function ctype_alnum;
+use function dirname;
+use function explode;
+use function filter_var;
+use function implode;
+use function in_array;
+use function is_link;
+use function is_string;
+use function json_decode;
+use function parse_url;
+use function sprintf;
+use function str_contains;
+use function str_replace;
+use function str_starts_with;
+use function strlen;
+use function strtolower;
+use function trim;
+
+use const FILTER_FLAG_HOSTNAME;
+use const FILTER_VALIDATE_DOMAIN;
+use const FILTER_VALIDATE_IP;
+use const JSON_THROW_ON_ERROR;
+use const PHP_BINARY;
+use const PHP_URL_HOST;
+
+final class MakeSaasProject extends AbstractMaker
+{
+    use ProcessTrait;
+
+    private string $projectDirectory;
+
+    /**
+     * Maximum length a project name can be so the name of
+     * the test database is a valid PostgreSQL identifier.
+     *
+     * @var positive-int
+     */
+    private const int MAXIMUM_PROJECT_LENGTH = 58;
+
+    /**
+     * Templates used to generate each file, keyed by the
+     * path of the file relative to the project directory.
+     *
+     * @var non-empty-array<non-empty-string, non-empty-string>
+     */
+    private const array TEMPLATES = [
+        'build.sh' => 'build.sh.tpl.php',
+        'deploy.php' => 'deploy.tpl.php',
+        'phinx.php' => 'phinx.tpl.php',
+        'config/packages/onetomany_saas.yaml' => 'config/packages/onetomany_saas.yaml.tpl.php',
+        'templates/error.html.twig' => 'twig/error.html.twig.tpl.php',
+    ];
+
+    /**
+     * @var non-empty-array<non-empty-string, non-empty-string>
+     */
+    private const array DEVELOPMENT_PACKAGES = [
+        'deployer/deployer' => '^8.0.5',
+        'symfony/ai-mate' => '^0.15',
+        'symfony/ai-monolog-mate-extension' => '^0.15',
+        'symfony/ai-symfony-mate-extension' => '^0.15',
+    ];
+
+    public function __construct(
+        private readonly FileManager $fileManager,
+        private readonly Filesystem $filesystem,
+    ) {
+        $this->projectDirectory = $this->fileManager->getRootDirectory();
+    }
+
+    /**
+     * @see Symfony\Bundle\MakerBundle\MakerInterface
+     */
+    public static function getCommandName(): string
+    {
+        return 'make:saas-project';
+    }
+
+    /**
+     * @see Symfony\Bundle\MakerBundle\MakerInterface
+     */
+    public static function getCommandDescription(): string
+    {
+        return 'Create the files and install the tools for a SaaS project';
+    }
+
+    /**
+     * @see Symfony\Bundle\MakerBundle\MakerInterface
+     */
+    #[\Override]
+    public function configureCommand(
+        Command $command,
+        InputConfiguration $inputConfig,
+    ): void {
+        $command
+            ->addArgument('project', InputArgument::OPTIONAL, 'The name used for the deploy path and local databases', strtolower(basename($this->projectDirectory)))
+            ->addOption('domain', null, InputOption::VALUE_REQUIRED, 'The public domain of the application (e.g. <fg=yellow>extract.dev</>)')
+            ->addOption('repository', null, InputOption::VALUE_REQUIRED, 'The SSH or HTTPS URL of the Git repository')
+            ->addOption('install-tools', null, InputOption::VALUE_NEGATABLE, 'Install Deployer and Symfony Mate', true)
+            ->setHelp(<<<'HELP'
+                The <info>%command.name%</info> command generates the files to build and deploy a SaaS project:
+
+                <info>php %command.full_name% extract --domain=extract.dev</info>
+
+                Existing files are never overwritten, so the command can also be run for an existing project to generate any missing files.
+
+                Use the <info>--no-install-tools</info> option to only generate the files:
+
+                <info>php %command.full_name% extract --no-install-tools</info>
+                HELP)
+        ;
+    }
+
+    /**
+     * @see Symfony\Bundle\MakerBundle\MakerInterface
+     */
+    #[\Override]
+    public function configureDependencies(
+        DependencyBuilder $dependencies,
+    ): void {
+    }
+
+    /**
+     * @see Symfony\Bundle\MakerBundle\MakerInterface
+     */
+    public function generate(
+        InputInterface $input,
+        ConsoleStyle $io,
+        Generator $generator,
+    ): void {
+        $project = $this->resolveProject($input);
+
+        $variables = [
+            'project' => $project,
+        ];
+
+        // Only the deploy.php file uses the domain and repository
+        if (!$this->fileExists('deploy.php')) {
+            $variables['domain'] = $this->resolveDomain($input, $io);
+            $variables['repository'] = $this->resolveRepository($input, $io, $project);
+        }
+
+        $skippedPaths = [];
+        $templateDir = dirname(__DIR__, 2).'/templates';
+
+        foreach (self::TEMPLATES as $path => $template) {
+            if ($this->fileExists($path)) {
+                $skippedPaths[] = $path;
+
+                continue;
+            }
+
+            $generator->generateFile($path, "{$templateDir}/{$template}", $variables);
+        }
+
+        $className = "{$generator->getRootNamespace()}\\EventListener\\ExceptionListener";
+        $classPath = $this->getPathForClass($className);
+
+        if ($this->fileExists($classPath)) {
+            $skippedPaths[] = $classPath;
+        } else {
+            $generator->generateClass($className, "{$templateDir}/event_listener/ExceptionListener.tpl.php");
+        }
+
+        $generator->writeChanges();
+
+        if (!in_array('build.sh', $skippedPaths, true)) {
+            $this->filesystem->chmod(Path::join($this->projectDirectory, 'build.sh'), 0755);
+        }
+
+        // Phinx requires the migrations directory to exist
+        if (!$this->fileExists('migrations')) {
+            $this->filesystem->dumpFile(Path::join($this->projectDirectory, 'migrations/.gitignore'), '');
+
+            $io->comment('<fg=blue>created</>: migrations/');
+        }
+
+        foreach ($skippedPaths as $path) {
+            $io->comment(sprintf('<fg=yellow>skipped</>: %s', $path));
+        }
+
+        if (true === $input->getOption('install-tools')) {
+            $this->installPackages($io);
+            $this->installMate($io);
+        }
+
+        $this->writeSuccessMessage($io);
+
+        $io->text('Next: review the generated files and run <fg=yellow>./build.sh</> to build your project!');
+    }
+
+    /**
+     * @throws RuntimeCommandException when the project name is not valid
+     */
+    private function resolveProject(InputInterface $input): string
+    {
+        $project = $input->getArgument('project');
+        $project = is_string($project) ? $project : '';
+
+        if (
+            strlen($project) > self::MAXIMUM_PROJECT_LENGTH
+            || $project !== strtolower($project)
+            || !ctype_alnum($project[0] ?? '')
+            || !ctype_alnum(str_replace(['-', '_'], '', $project))
+        ) {
+            throw new RuntimeCommandException(sprintf('The project name "%s" is not valid: it must start with a letter or number, contain only lowercase letters, numbers, hyphens, and underscores, and be %d characters or less.', $project, self::MAXIMUM_PROJECT_LENGTH));
+        }
+
+        return $project;
+    }
+
+    /**
+     * @throws RuntimeCommandException when the domain is not valid
+     */
+    private function resolveDomain(
+        InputInterface $input,
+        ConsoleStyle $io,
+    ): string {
+        $domain = $input->getOption('domain') ?? $this->findDomain() ?? $io->ask('What is the public domain of the application?');
+
+        if (!is_string($domain) || !$this->isDomain($domain)) {
+            throw new RuntimeCommandException('A valid public domain is required. Try using the "--domain" option.');
+        }
+
+        return $domain;
+    }
+
+    /**
+     * @throws RuntimeCommandException when the repository is not valid
+     */
+    private function resolveRepository(
+        InputInterface $input,
+        ConsoleStyle $io,
+        string $project,
+    ): string {
+        $repository = $input->getOption('repository') ?? $this->findRepository() ?? $io->ask('What is the URL of the Git repository?', sprintf('git@github.com:1tomany/%s.git', $project));
+
+        if (!is_string($repository) || !$this->isRepository($repository)) {
+            throw new RuntimeCommandException('A Git repository with an SSH or HTTPS URL that does not contain any credentials is required. Try using the "--repository" option.');
+        }
+
+        return $repository;
+    }
+
+    private function findDomain(): ?string
+    {
+        $domain = $_SERVER['APP_DOMAIN'] ?? null;
+
+        if (null === $domain && is_string($_SERVER['DEFAULT_URI'] ?? null)) {
+            $domain = parse_url($_SERVER['DEFAULT_URI'], PHP_URL_HOST);
+        }
+
+        return is_string($domain) && $this->isDomain($domain) ? $domain : null;
+    }
+
+    private function findRepository(): ?string
+    {
+        $process = new Process(['git', 'config', '--get', 'remote.origin.url'], $this->projectDirectory);
+        $process->run();
+
+        return $process->isSuccessful() ? trim($process->getOutput()) : null;
+    }
+
+    private function isDomain(string $domain): bool
+    {
+        return str_contains($domain, '.')
+            && false === filter_var($domain, FILTER_VALIDATE_IP)
+            && false !== filter_var($domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME);
+    }
+
+    private function isRepository(string $repository): bool
+    {
+        // Invalid characters are ignored or replaced by parse_url()
+        if (!ctype_alnum(str_replace(['-', '.', '/', ':', '@', '_'], '', $repository))) {
+            return false;
+        }
+
+        // Convert git@github.com:1tomany/extract.git to a URL
+        if (str_starts_with($repository, 'git@') && str_contains($repository, ':')) {
+            $repository = 'ssh://'.implode('/', explode(':', $repository, 2));
+        }
+
+        $urlBits = parse_url($repository);
+
+        if (!isset($urlBits['scheme'], $urlBits['host'], $urlBits['path']) || isset($urlBits['pass'])) {
+            return false;
+        }
+
+        if ('' === trim($urlBits['path'], '/') || str_contains($urlBits['path'], '@')) {
+            return false;
+        }
+
+        return match ($urlBits['scheme']) {
+            'https' => !isset($urlBits['user']),
+            'ssh' => 'git' === ($urlBits['user'] ?? null),
+            default => false,
+        };
+    }
+
+    private function fileExists(string $file): bool
+    {
+        $path = Path::join($this->projectDirectory, $file);
+
+        return $this->filesystem->exists($path) || is_link($path);
+    }
+
+    private function getPathForClass(string $class): string
+    {
+        $path = $this->fileManager->getRelativePathForFutureClass($class);
+
+        if (null === $path) {
+            throw new RuntimeCommandException(sprintf('Could not determine where to locate the class "%s". Make sure its namespace is configured in the "autoload" section of your composer.json file.', $class));
+        }
+
+        return $path;
+    }
+
+    private function installPackages(ConsoleStyle $io): void
+    {
+        /**
+         * @var array{
+         *   require?: array<string, string>,
+         *   require-dev?: array<string, string>,
+         * } $composer
+         */
+        $composer = json_decode($this->readComposerFile(), true, flags: JSON_THROW_ON_ERROR);
+
+        $packages = [];
+
+        foreach (self::DEVELOPMENT_PACKAGES as $package => $constraint) {
+            if (!isset($composer['require'][$package]) && !isset($composer['require-dev'][$package])) {
+                $packages[] = sprintf('%s:%s', $package, $constraint);
+            }
+        }
+
+        if ([] !== $packages) {
+            $this->runProcess($io, ['composer', 'require', '--dev', '--no-interaction', ...$packages]);
+        }
+
+        // The packages can be required without being installed
+        if (!$this->fileExists('vendor/bin/dep') || !$this->fileExists('vendor/bin/mate')) {
+            $this->runProcess($io, ['composer', 'install', '--no-interaction']);
+        }
+    }
+
+    private function installMate(ConsoleStyle $io): void
+    {
+        $composer = $this->readComposerFile();
+
+        $this->runProcess($io, [PHP_BINARY, 'vendor/bin/mate', 'init', '--no-interaction']);
+
+        // Mate adds itself to the composer.json file which makes the lock file stale
+        if ($composer !== $this->readComposerFile()) {
+            $this->runProcess($io, ['composer', 'update', '--lock', '--no-scripts', '--no-interaction']);
+        }
+
+        $this->runProcess($io, [PHP_BINARY, 'vendor/bin/mate', 'discover']);
+    }
+
+    private function readComposerFile(): string
+    {
+        return $this->filesystem->readFile(Path::join($this->projectDirectory, 'composer.json'));
+    }
+}

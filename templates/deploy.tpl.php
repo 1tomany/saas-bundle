@@ -1,4 +1,4 @@
-<?php
+<?= "<?php\n"; ?>
 
 namespace Deployer;
 
@@ -22,10 +22,10 @@ require 'recipe/symfony.php';
 require 'contrib/phinx.php';
 
 // Application settings
-set('application', '__PROJECT__');
+set('application', '<?= $project; ?>');
 
 // Git settings
-set('repository', '__REPOSITORY__');
+set('repository', '<?= $repository; ?>');
 
 set('branch', function (): string {
     $tags = run('git ls-remote --tags --refs --sort=v:refname {{repository}}');
@@ -76,9 +76,9 @@ set('systemd_messenger_unit', 'symfony-messenger.service');
 
 // Host settings
 host('prod')
-    ->set('hostname', '__DOMAIN__')
+    ->set('hostname', '<?= $domain; ?>')
     ->set('remote_user', 'www-data')
-    ->set('deploy_path', '/srv/__PROJECT__/www');
+    ->set('deploy_path', '/srv/<?= $project; ?>/www');
 
 // Application specific tasks
 task('deploy:dump-version', function (): void {

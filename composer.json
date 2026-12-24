@@ -29,10 +29,12 @@
         "friendsofphp/php-cs-fixer": "^3.95",
         "phpstan/phpstan": "^2.3",
         "phpunit/phpunit": "^13.4",
-        "spatie/mjml-php": "^1.3"
+        "spatie/mjml-php": "^1.3",
+        "symfony/maker-bundle": "^1.68"
     },
     "suggest": {
-        "spatie/mjml-php": "Provides support to convert MJML files to Twig templates"
+        "spatie/mjml-php": "Provides support to convert MJML files to Twig templates",
+        "symfony/maker-bundle": "Provides the make:saas-project command to generate the project files"
     },
     "autoload": {
         "psr-4": {

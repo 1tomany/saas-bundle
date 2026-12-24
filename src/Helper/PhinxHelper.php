@@ -88,8 +88,9 @@ final readonly class PhinxHelper
     /**
      * @throws InvalidArgumentException when the database URL is not a PostgreSQL URL
      */
-    private static function parseDatabaseUrl(#[\SensitiveParameter] string $databaseUrl): DatabaseConnection
-    {
+    private static function parseDatabaseUrl(
+        #[\SensitiveParameter] string $databaseUrl,
+    ): DatabaseConnection {
         $uri = Uri::parse($databaseUrl);
 
         if (null === $uri || !in_array($uri->getScheme(), ['pgsql', 'postgres', 'postgresql'], true)) {

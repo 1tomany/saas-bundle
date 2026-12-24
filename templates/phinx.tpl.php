@@ -1,4 +1,4 @@
-<?php
+<?= "<?php\n"; ?>
 
 use OneToMany\SaasBundle\Helper\PhinxHelper;
 use Symfony\Component\Dotenv\Dotenv;
@@ -15,7 +15,7 @@ return [
         'style' => 'up_down',
     ],
     'environments' => PhinxHelper::createEnvironments(...[
-        'project' => '__PROJECT__',
+        'project' => '<?= $project; ?>',
         'environment' => $_SERVER['APP_ENV'],
         'databaseUrl' => $_SERVER['DATABASE_URL'] ?? null,
     ]),

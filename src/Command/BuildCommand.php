@@ -3,18 +3,14 @@
 namespace OneToMany\SaasBundle\Command;
 
 use OneToMany\SaasBundle\Command\Trait\ProcessTrait;
-use OneToMany\SaasBundle\Exception\InvalidArgumentException;
 use OneToMany\SaasBundle\Helper\PhinxHelper;
 use OneToMany\SaasBundle\Record\DatabaseConnection;
 use Symfony\Component\Console\Application;
-use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-use function is_file;
-use function is_readable;
 use function is_string;
 use function sprintf;
 
@@ -33,20 +29,12 @@ final readonly class BuildCommand
     ) {
     }
 
-    /**
-     * @throws InvalidArgumentException when the database dump is not a readable file
-     */
     public function __invoke(
         SymfonyStyle $io,
         Application $application,
-        #[Argument('Path to a plain SQL dump to import into the dev database')] ?string $dump = null,
         #[Option('Recreate the databases without asking for confirmation')] bool $force = false,
     ): int {
         $io->title('Build Application');
-
-        if (null !== $dump && (!is_file($dump) || !is_readable($dump))) {
-            throw new InvalidArgumentException(sprintf('The database dump "%s" is not a readable file.', $dump));
-        }
 
         $connection = PhinxHelper::readLocalConnection($this->projectDirectory.'/phinx.php');
         $testConnection = $connection->toTestConnection();
@@ -63,10 +51,6 @@ final readonly class BuildCommand
         $this->createDatabase($pdo, $connection);
         $this->createDatabase($pdo, $testConnection);
 
-        if (null !== $dump) {
-            $this->importDatabase($io, $connection, $dump);
-        }
-
         foreach (['dev', 'test'] as $environment) {
             $this->migrateDatabase($io, $environment);
             $this->runConsole($io, ['cache:clear'], ['APP_ENV' => $environment]);
@@ -78,7 +62,7 @@ final readonly class BuildCommand
             }
         }
 
-        if (null === $dump && $application->has('doctrine:fixtures:load')) {
+        if ($application->has('doctrine:fixtures:load')) {
             $this->runConsole($io, ['doctrine:fixtures:load', '--append']);
         }
 
@@ -122,25 +106,6 @@ final readonly class BuildCommand
 
         $pdo->exec(sprintf('DROP DATABASE IF EXISTS %s', $name));
         $pdo->exec(sprintf("CREATE DATABASE %s OWNER %s ENCODING 'UTF8'", $name, $pdo->escapeIdentifier($connection->user)));
-    }
-
-    private function importDatabase(
-        SymfonyStyle $io,
-        DatabaseConnection $connection,
-        string $dump,
-    ): void {
-        $command = [
-            'psql',
-            '--no-psqlrc',
-            '--set=ON_ERROR_STOP=1',
-            '--host='.$connection->host,
-            '--port='.$connection->port,
-            '--username='.$connection->user,
-            '--dbname='.$connection->name,
-            '--file='.$dump,
-        ];
-
-        $this->runProcess($io, $command, ['PGPASSWORD' => $connection->pass]);
     }
 
     private function migrateDatabase(

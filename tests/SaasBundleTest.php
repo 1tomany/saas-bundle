@@ -3,12 +3,13 @@
 namespace OneToMany\SaasBundle\Tests;
 
 use OneToMany\SaasBundle\Command\BuildCommand;
-use OneToMany\SaasBundle\Command\InstallCommand;
 use OneToMany\SaasBundle\Command\RenderMjmlCommand;
 use OneToMany\SaasBundle\Controller\Web\ErrorController;
+use OneToMany\SaasBundle\Maker\MakeSaasProject;
 use OneToMany\SaasBundle\SaasBundle;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Bundle\MakerBundle\MakerBundle;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 
@@ -72,30 +73,45 @@ final class SaasBundleTest extends TestCase
         $this->assertSame('/emails', $definition->getArgument('$targetDirectory'));
     }
 
-    public function testLoadingExtensionRegistersCommandsInDevEnvironment(): void
+    public function testLoadingExtensionRegistersBuildCommandInDevEnvironment(): void
     {
         $container = $this->loadExtension('dev');
 
         $this->assertTrue($container->getDefinition(BuildCommand::class)->hasTag('console.command'));
-        $this->assertTrue($container->getDefinition(InstallCommand::class)->hasTag('console.command'));
     }
 
-    public function testLoadingExtensionDoesNotRegisterCommandsInOtherEnvironments(): void
+    public function testLoadingExtensionDoesNotRegisterBuildCommandInOtherEnvironments(): void
     {
         $container = $this->loadExtension('prod');
 
         $this->assertFalse($container->hasDefinition(BuildCommand::class));
-        $this->assertFalse($container->hasDefinition(InstallCommand::class));
+    }
+
+    public function testLoadingExtensionRegistersMakerWhenMakerBundleIsEnabled(): void
+    {
+        $container = $this->loadExtension('dev', bundles: [
+            'MakerBundle' => MakerBundle::class,
+        ]);
+
+        $this->assertTrue($container->getDefinition(MakeSaasProject::class)->hasTag('maker.command'));
+    }
+
+    public function testLoadingExtensionDoesNotRegisterMakerWhenMakerBundleIsNotEnabled(): void
+    {
+        $this->assertFalse($this->loadExtension('dev')->hasDefinition(MakeSaasProject::class));
     }
 
     /**
      * @param array<string, mixed> $config
+     * @param array<string, class-string> $bundles
      */
     private function loadExtension(
         string $environment,
         array $config = [],
+        array $bundles = [],
     ): ContainerBuilder {
         $container = new ContainerBuilder();
+        $container->setParameter('kernel.bundles', $bundles);
         $container->setParameter('kernel.environment', $environment);
         $container->setParameter('kernel.build_dir', sys_get_temp_dir());
 
