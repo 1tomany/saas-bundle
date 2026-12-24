@@ -1,5 +1,4 @@
 <?= '<?xml version="1.0" encoding="UTF-8" ?>'."\n"; ?>
-<!-- https://docs.phpunit.de/en/13.5/xml-configuration-file.html -->
 <phpunit
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
   xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"

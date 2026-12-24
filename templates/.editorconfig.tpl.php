@@ -10,13 +10,10 @@ indent_style = space
 insert_final_newline = true
 trim_trailing_whitespace = true
 
-[{*.css,*.html,*.html.twig,*.js,*.json,*.mjml,*.mjs,*.xml}]
+[*.{css,html,html.twig,js,json,mjml,mjs,xml}]
 indent_size = 2
 
-[{*.json,*.jsonc,*.jsonl}]
-insert_final_newline = false
-
-[*.md]
+[*.{md}]
 trim_trailing_whitespace = false
 
 [composer.json]

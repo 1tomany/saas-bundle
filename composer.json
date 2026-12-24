@@ -8,9 +8,7 @@
     "require": {
         "php": ">=8.5",
         "ext-pdo_pgsql": "*",
-        "1tomany/data-uri": "^7.1",
         "1tomany/rich-bundle": "^3.0.1",
-        "1tomany/storage-bundle": "^4.0",
         "robmorgan/phinx": "^0.16.12",
         "symfony/config": "^8.2",
         "symfony/console": "^8.2",

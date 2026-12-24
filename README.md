@@ -6,7 +6,7 @@ It's opinionated: it assumes you're using PostgreSQL for your database, [Phinx](
 
 ## Installation
 
-The bundle requires PHP 8.5, Symfony 8.2, and the `pdo_pgsql` extension. Install it using Composer:
+Install the bundle using Composer:
 
 ```sh
 composer require 1tomany/saas-bundle
