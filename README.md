@@ -80,19 +80,29 @@ src/
     ExceptionListener.php
 templates/
   error.html.twig
+tests/
+  bootstrap.php
+.editorconfig
+.envrc
+.php-cs-fixer.dist.php
+.prettierrc
+.symfony-lsp.json
+.symfony.local.yaml
 build.sh
 deploy.php
 phinx.php
+phpstan.dist.neon
+phpunit.dist.xml
 ```
 
-It also installs Deployer and [Symfony AI Mate](https://symfony.com/doc/current/ai/components/mate.html) with its Symfony and Monolog extensions as development dependencies.
+It also installs Deployer, [PHP CS Fixer](https://cs.symfony.com), [PHPStan](https://phpstan.org), [PHPUnit](https://phpunit.de), and [Symfony AI Mate](https://symfony.com/doc/current/ai/components/mate.html) with its Symfony and Monolog extensions as development dependencies. PHPUnit and its dependencies are upgraded to the latest version each time you run the command, even if your project already has it.
 
 The command takes the name of the project as an optional argument. It's used for the path your application is deployed to and the default name of your local database, and defaults to the name of the project's directory. The command has the following options:
 
 - `--domain` The public domain of your application. Defaults to the `APP_DOMAIN` environment variable, and then the host in the `DEFAULT_URI` environment variable. You'll be asked for it if neither is set.
 - `--repository` The SSH or HTTPS URL of your Git repository. Defaults to the URL of the `origin` remote. You'll be asked for it if there isn't one. An HTTPS URL is converted to its SSH equivalent, like `git@github.com:1tomany/shop.git`.
 - `--force` Overwrites any existing files after asking you to confirm it. Nothing is changed if you answer no or use the `--no-interaction` option.
-- `--no-install-tools` Skips installing Deployer and Symfony AI Mate.
+- `--no-install-tools` Skips installing Deployer, PHP CS Fixer, PHPStan, PHPUnit, and Symfony AI Mate.
 
 Existing files are not overwritten unless you use the `--force` option, so you can run the command multiple times to generate any missing files.
 

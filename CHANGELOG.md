@@ -8,6 +8,8 @@ Run `php bin/console make:saas-project --force` to update your generated files. 
 - **Breaking:** Remove the `PhinxHelper`, `DatabaseConnection`, and `InvalidArgumentException` classes. The generated `phinx.php` file now has hardcoded connections for the `dev` and `test` environments.
 - **Breaking:** The generated `deploy.php` file shares the `phinx.php` file between releases. Create `shared/phinx.php` on the server with a `prod` environment before you deploy.
 - Add the `--force` option to the `make:saas-project` command to overwrite existing files after asking for confirmation
+- Generate the `.editorconfig`, `.envrc`, `.php-cs-fixer.dist.php`, `.prettierrc`, `.symfony-lsp.json`, `.symfony.local.yaml`, `phpstan.dist.neon`, `phpunit.dist.xml`, and `tests/bootstrap.php` files with the `make:saas-project` command
+- Install PHP CS Fixer, PHPStan, and the latest version of PHPUnit with the `make:saas-project` command
 - Convert an HTTPS repository URL to its SSH equivalent in the generated `deploy.php` file
 - Change the location of the Symfony Messenger systemd unit in the generated `deploy.php` file to `config/server/systemd/symfony-messenger.service`, and add the `systemd_messenger_unit_path` setting to customize it
 - Remove the `symfony/dotenv` dependency

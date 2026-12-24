@@ -35,7 +35,7 @@ final readonly class RenderMjmlCommand
         private TranslatorInterface $translator,
     ) {
         if (!class_exists(Mjml::class)) {
-            throw new RuntimeException('Rendering the MJML files requires the MJML library from Spatie. Try running "composer require spatie/mjml-php".');
+            throw new RuntimeException('Rendering MJML files requires the MJML library from Spatie. Try running "composer require spatie/mjml-php".');
         }
     }
 

@@ -19,6 +19,7 @@ use Symfony\Component\Filesystem\Path;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 
+use function array_any;
 use function array_filter;
 use function array_keys;
 use function basename;
@@ -67,11 +68,20 @@ final class MakeSaasProject extends AbstractMaker
      * @var non-empty-array<non-empty-string, non-empty-string>
      */
     private const array TEMPLATES = [
+        '.editorconfig' => '.editorconfig.tpl.php',
+        '.envrc' => '.envrc.tpl.php',
+        '.php-cs-fixer.dist.php' => '.php-cs-fixer.dist.tpl.php',
+        '.prettierrc' => '.prettierrc.tpl.php',
+        '.symfony-lsp.json' => '.symfony-lsp.json.tpl.php',
+        '.symfony.local.yaml' => '.symfony.local.yaml.tpl.php',
         'build.sh' => 'build.sh.tpl.php',
         'deploy.php' => 'deploy.tpl.php',
         'phinx.php' => 'phinx.tpl.php',
+        'phpstan.dist.neon' => 'phpstan.dist.neon.tpl.php',
+        'phpunit.dist.xml' => 'phpunit.dist.xml.tpl.php',
         'config/packages/onetomany_saas.yaml' => 'config/packages/onetomany_saas.yaml.tpl.php',
         'templates/error.html.twig' => 'twig/error.html.twig.tpl.php',
+        'tests/bootstrap.php' => 'tests/bootstrap.tpl.php',
     ];
 
     /**
@@ -79,6 +89,8 @@ final class MakeSaasProject extends AbstractMaker
      */
     private const array DEVELOPMENT_PACKAGES = [
         'deployer/deployer' => '^8.0.5',
+        'friendsofphp/php-cs-fixer' => '^3.95',
+        'phpstan/phpstan' => '^2.4',
         'symfony/ai-mate' => '^0.15',
         'symfony/ai-monolog-mate-extension' => '^0.15',
         'symfony/ai-symfony-mate-extension' => '^0.15',
@@ -120,7 +132,7 @@ final class MakeSaasProject extends AbstractMaker
             ->addOption('domain', null, InputOption::VALUE_REQUIRED, 'The public domain of the application (e.g. <fg=yellow>extract.dev</>)')
             ->addOption('repository', null, InputOption::VALUE_REQUIRED, 'The SSH or HTTPS URL of the Git repository')
             ->addOption('force', null, InputOption::VALUE_NONE, 'Overwrite any existing files after asking for confirmation')
-            ->addOption('install-tools', null, InputOption::VALUE_NEGATABLE, 'Install Deployer and Symfony Mate', true)
+            ->addOption('install-tools', null, InputOption::VALUE_NEGATABLE, 'Install Deployer, PHP CS Fixer, PHPStan, PHPUnit, and Symfony Mate', true)
             ->setHelp(<<<'HELP'
                 The <info>%command.name%</info> command generates the files to build and deploy a SaaS project:
 
@@ -218,6 +230,7 @@ final class MakeSaasProject extends AbstractMaker
 
         if (true === $input->getOption('install-tools')) {
             $this->installPackages($io);
+            $this->installPhpUnit($io);
             $this->installMate($io);
         }
 
@@ -405,9 +418,15 @@ final class MakeSaasProject extends AbstractMaker
         }
 
         // The packages can be required without being installed
-        if (!$this->fileExists('vendor/bin/dep') || !$this->fileExists('vendor/bin/mate')) {
+        if (array_any(array_keys(self::DEVELOPMENT_PACKAGES), fn (string $package): bool => !$this->fileExists("vendor/{$package}"))) {
             $this->runProcess($io, ['composer', 'install', '--no-interaction']);
         }
+    }
+
+    private function installPhpUnit(ConsoleStyle $io): void
+    {
+        // An older version can only be upgraded along with its locked dependencies
+        $this->runProcess($io, ['composer', 'require', '--dev', '--no-interaction', '--with-all-dependencies', 'phpunit/phpunit']);
     }
 
     private function installMate(ConsoleStyle $io): void

@@ -85,6 +85,37 @@ final class MakeSaasProjectTest extends TestCase
         $this->assertStringContainsString("error_template: 'error.html.twig'", $this->readFile('config/packages/onetomany_saas.yaml'));
     }
 
+    /**
+     * @param non-empty-string $expectedContents
+     */
+    #[DataProvider('providerConfigurationFile')]
+    public function testGeneratingCreatesConfigurationFiles(
+        string $file,
+        string $expectedContents,
+    ): void {
+        $this->generate();
+
+        $this->assertStringStartsWith($expectedContents, $this->readFile($file));
+    }
+
+    /**
+     * @return non-empty-list<array{non-empty-string, non-empty-string}>
+     */
+    public static function providerConfigurationFile(): array
+    {
+        return [
+            ['.editorconfig', "# editorconfig.org\n\nroot = true\n"],
+            ['.envrc', "PATH_add bin\n"],
+            ['.php-cs-fixer.dist.php', "<?php\n\nuse PhpCsFixer\\Config;\n"],
+            ['.prettierrc', '{ "embeddedLanguageFormatting": "off" }'],
+            ['.symfony-lsp.json', "{\n  \"version\": 1,\n"],
+            ['.symfony.local.yaml', "http:\n    daemon: true\n"],
+            ['phpstan.dist.neon', "parameters:\n    level: max\n"],
+            ['tests/bootstrap.php', "<?php\n\nuse Symfony\\Component\\Dotenv\\Dotenv;\n"],
+            ['phpunit.dist.xml', "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<!--"],
+        ];
+    }
+
     public function testGeneratingReplacesVariables(): void
     {
         $this->generate();
@@ -100,6 +131,8 @@ final class MakeSaasProjectTest extends TestCase
 
         $this->assertStringContainsString("DBUSER=\"shop\"\n", $buildFile);
         $this->assertStringContainsString("DBNAME=\"shop\"\n", $buildFile);
+
+        $this->assertStringContainsString('<testsuite name="shop Test Suite">', $this->readFile('phpunit.dist.xml'));
 
         $phinxFile = $this->readFile('phinx.php');
 
