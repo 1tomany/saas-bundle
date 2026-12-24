@@ -64,6 +64,8 @@ set('console_commands', function (): string {
 });
 
 // Phinx settings
+add('shared_files', ['phinx.php']);
+
 set('phinx', [
     'environment' => 'prod',
     'configuration' => 'phinx.php',
@@ -73,6 +75,7 @@ set('phinx_path', '{{release_path}}/vendor/bin/phinx');
 
 // systemd settings
 set('systemd_messenger_unit', 'symfony-messenger.service');
+set('systemd_messenger_unit_path', '{{release_path}}/config/server/systemd/{{systemd_messenger_unit}}');
 
 // Host settings
 host('prod')
@@ -132,7 +135,7 @@ task('opcache:reset', function (): void {
 });
 
 task('systemd:uninstall', function (): void {
-    if (!test('[ -f {{release_path}}/config/services/{{systemd_messenger_unit}} ]')) {
+    if (!test('[ -f {{systemd_messenger_unit_path}} ]')) {
         return;
     }
 
@@ -172,9 +175,9 @@ task('systemd:uninstall', function (): void {
 });
 
 task('systemd:restart', function (): void {
-    if (test('[ -f {{release_path}}/config/services/{{systemd_messenger_unit}} ]')) {
+    if (test('[ -f {{systemd_messenger_unit_path}} ]')) {
         run('mkdir -p ${HOME}/.config/systemd/user/');
-        run('cp {{release_path}}/config/services/{{systemd_messenger_unit}} ${HOME}/.config/systemd/user/');
+        run('cp {{systemd_messenger_unit_path}} ${HOME}/.config/systemd/user/');
         run('systemctl --user daemon-reload');
         run('systemctl --user enable {{systemd_messenger_unit}}');
         run('systemctl --user restart {{systemd_messenger_unit}}');

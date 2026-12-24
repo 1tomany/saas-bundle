@@ -95,14 +95,24 @@ final class MakeSaasProjectTest extends TestCase
         $this->assertStringContainsString("set('repository', 'git@github.com:example/shop.git');", $deployFile);
         $this->assertStringContainsString("->set('hostname', 'shop.example.org')", $deployFile);
         $this->assertStringContainsString("->set('deploy_path', '/srv/shop/www');", $deployFile);
-        $this->assertStringContainsString("'project' => 'shop',", $this->readFile('phinx.php'));
+
+        $buildFile = $this->readFile('build.sh');
+
+        $this->assertStringContainsString("DBUSER=\"shop\"\n", $buildFile);
+        $this->assertStringContainsString("DBNAME=\"shop\"\n", $buildFile);
+
+        $phinxFile = $this->readFile('phinx.php');
+
+        $this->assertStringContainsString("'name' => 'shop',", $phinxFile);
+        $this->assertStringContainsString("'name' => 'shop_test',", $phinxFile);
+        $this->assertStringContainsString("'user' => 'shop',", $phinxFile);
     }
 
     public function testGeneratingUsesDirectoryNameWhenProjectIsNotProvided(): void
     {
         $this->commandTester->execute(['--domain' => 'shop.example.org', '--repository' => 'git@github.com:example/shop.git', '--no-install-tools' => true], ['interactive' => false]);
 
-        $this->assertStringContainsString(sprintf("'project' => '%s',", basename($this->projectDirectory)), $this->readFile('phinx.php'));
+        $this->assertStringContainsString(sprintf("'name' => '%s',", basename($this->projectDirectory)), $this->readFile('phinx.php'));
     }
 
     public function testGeneratingAsksForMissingValues(): void
@@ -130,6 +140,48 @@ final class MakeSaasProjectTest extends TestCase
         $this->assertSame($deployFile, $this->readFile('deploy.php'));
     }
 
+    public function testGeneratingWithForceOverwritesExistingFilesWhenConfirmed(): void
+    {
+        $this->generate();
+
+        $buildFile = $this->readFile('build.sh');
+        $listenerFile = $this->readFile('src/EventListener/ExceptionListener.php');
+
+        $this->filesystem->dumpFile($this->projectDirectory.'/build.sh', 'custom');
+        $this->filesystem->dumpFile($this->projectDirectory.'/src/EventListener/ExceptionListener.php', 'custom');
+
+        $this->assertSame(Command::SUCCESS, $this->generateWithForce('yes'));
+        $this->assertStringContainsString('Are you sure you want to overwrite these files?', $this->commandTester->getDisplay());
+        $this->assertSame($buildFile, $this->readFile('build.sh'));
+        $this->assertTrue(is_executable($this->projectDirectory.'/build.sh'));
+        $this->assertSame($listenerFile, $this->readFile('src/EventListener/ExceptionListener.php'));
+        $this->assertStringContainsString("->set('hostname', 'store.example.org')", $this->readFile('deploy.php'));
+    }
+
+    public function testGeneratingWithForceDoesNotChangeFilesWhenNotConfirmed(): void
+    {
+        $this->filesystem->dumpFile($this->projectDirectory.'/build.sh', 'custom');
+
+        $this->assertSame(Command::SUCCESS, $this->generateWithForce('no'));
+        $this->assertSame('custom', $this->readFile('build.sh'));
+        $this->assertFileDoesNotExist($this->projectDirectory.'/deploy.php');
+    }
+
+    public function testGeneratingWithForceDoesNotChangeFilesWhenNotInteractive(): void
+    {
+        $this->filesystem->dumpFile($this->projectDirectory.'/build.sh', 'custom');
+
+        $this->assertSame(Command::SUCCESS, $this->generate(['--force' => true]));
+        $this->assertSame('custom', $this->readFile('build.sh'));
+        $this->assertFileDoesNotExist($this->projectDirectory.'/deploy.php');
+    }
+
+    public function testGeneratingWithForceDoesNotAskForConfirmationWithoutExistingFiles(): void
+    {
+        $this->assertSame(Command::SUCCESS, $this->generate(['--force' => true]));
+        $this->assertFileExists($this->projectDirectory.'/build.sh');
+    }
+
     #[DataProvider('providerInvalidProject')]
     public function testGeneratingRequiresValidProject(string $project): void
     {
@@ -151,6 +203,27 @@ final class MakeSaasProjectTest extends TestCase
             ['shop.dev'],
             ["shop'"],
             [str_repeat('a', 59)],
+        ];
+    }
+
+    #[DataProvider('providerReservedProject')]
+    public function testGeneratingRequiresProjectThatIsNotReserved(string $project): void
+    {
+        $this->expectException(RuntimeCommandException::class);
+        $this->expectExceptionMessageIsOrContains(sprintf('The project name "%s" is reserved by PostgreSQL.', $project));
+
+        $this->generate(['project' => $project]);
+    }
+
+    /**
+     * @return non-empty-list<array{non-empty-string}>
+     */
+    public static function providerReservedProject(): array
+    {
+        return [
+            ['postgres'],
+            ['template0'],
+            ['template1'],
         ];
     }
 
@@ -192,8 +265,28 @@ final class MakeSaasProjectTest extends TestCase
         return [
             ['git@github.com:example/shop.git'],
             ['git@github.extract:example/shop.git'],
-            ['https://github.com/example/shop.git'],
             ['ssh://git@git.example.org:2222/example/shop.git'],
+        ];
+    }
+
+    #[DataProvider('providerHttpsRepository')]
+    public function testGeneratingConvertsHttpsRepositoryToSsh(
+        string $repository,
+        string $expectedRepository,
+    ): void {
+        $this->assertSame(Command::SUCCESS, $this->generate(['--repository' => $repository]));
+        $this->assertStringContainsString(sprintf("set('repository', '%s');", $expectedRepository), $this->readFile('deploy.php'));
+    }
+
+    /**
+     * @return non-empty-list<array{non-empty-string, non-empty-string}>
+     */
+    public static function providerHttpsRepository(): array
+    {
+        return [
+            ['https://github.com/example/shop.git', 'git@github.com:example/shop.git'],
+            ['https://github.com/example/shop', 'git@github.com:example/shop'],
+            ['https://github.com:443/example/shop.git', 'git@github.com:example/shop.git'],
         ];
     }
 
@@ -233,7 +326,7 @@ final class MakeSaasProjectTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $input
+     * @param array<string, bool|string> $input
      */
     private function generate(array $input = []): int
     {
@@ -243,6 +336,19 @@ final class MakeSaasProjectTest extends TestCase
             'project' => 'shop',
             '--no-install-tools' => true,
         ], ...$input], ['interactive' => false]);
+    }
+
+    private function generateWithForce(string $answer): int
+    {
+        $this->commandTester->setInputs([$answer]);
+
+        return $this->commandTester->execute([
+            'project' => 'shop',
+            '--domain' => 'store.example.org',
+            '--repository' => 'git@github.com:example/shop.git',
+            '--no-install-tools' => true,
+            '--force' => true,
+        ]);
     }
 
     private function readFile(string $file): string
