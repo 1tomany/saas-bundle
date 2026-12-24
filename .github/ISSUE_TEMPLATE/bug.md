@@ -12,9 +12,9 @@ Brief description of the bug.
 
 ### Steps to reproduce
 
-1. Install the bundle
-2. Create a SaaS application
-3. Run the command ...
+1. ...
+2. ...
+3. ...
 
 ### Expected behavior
 
@@ -28,6 +28,14 @@ If applicable, add screenshots or screen recordings to help explain the bug.
 
 - **OS version:** REQUIRED
 - **PHP version:** REQUIRED
+
+#### `composer.json`
+
+```json
+{
+    "require": {}
+}
+```
 
 ### Notes
 

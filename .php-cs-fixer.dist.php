@@ -4,8 +4,6 @@ use PhpCsFixer\Config;
 use PhpCsFixer\Finder;
 use PhpCsFixer\Runner\Parallel\ParallelConfig;
 
-$finder = new Finder();
-
 $finder = Finder::create()
     ->in([__DIR__])
     ->exclude('templates')
